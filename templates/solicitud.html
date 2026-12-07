@@ -1,0 +1,42 @@
+{% extends 'base.html' %}
+{% from '_form.html' import campo, archivo %}
+{% block titulo %}Solicitud de empleo · PKI Interna{% endblock %}
+{% block contenido %}
+
+<div class="cabecera-seccion">
+  <div>
+    <span class="etiqueta">Clientes · Firma del documento</span>
+    <h1>Solicitud de empleo</h1>
+    <p>Completa el formulario y firma la cadena original con tu llave privada.</p>
+  </div>
+</div>
+
+<section class="tarjeta">
+    <h2>Datos de la solicitud</h2>
+    <p class="ayuda">
+      El nombre y el correo deben coincidir con la identidad del certificado que usarás para firmar.
+    </p>
+    <form class="formulario" method="post" enctype="multipart/form-data">
+      <div class="rejilla-dos">
+        {{ campo('nombre', 'Nombre del solicitante', '', placeholder='Nombre y apellidos') }}
+        {{ campo('correo', 'Correo electrónico', '', tipo='email', placeholder='correo@ejemplo.mx') }}
+      </div>
+      {{ campo('puesto', 'Puesto solicitado', '', placeholder='Ej. Desarrollador de sistemas') }}
+      <div class="campo">
+        <label for="experiencia">Experiencia y comentarios</label>
+        <textarea id="experiencia" name="experiencia" rows="4" placeholder="Describe tu experiencia relevante..."></textarea>
+        <small class="ayuda">Este texto forma parte de la cadena original: no lo modifiques después de firmar.</small>
+      </div>
+
+      <div class="rejilla-dos">
+        {{ archivo('llave_privada', 'Llave privada (.pem)') }}
+        {{ archivo('certificado', 'Certificado autorizado (.pem)') }}
+      </div>
+
+      <div class="acciones-form">
+        <button class="boton boton-principal" type="submit">Firmar y enviar solicitud</button>
+      </div>
+    </form>
+  </section>
+
+{% endblock %}
