@@ -1,0 +1,27 @@
+{% extends 'base.html' %}
+{% from '_icons.html' import icon %}
+{% block titulo %}Inicio · PKI Interna{% endblock %}
+{% block contenido %}
+
+<section class="selector-area">
+  <span class="etiqueta">PKI Interna · Firma digital</span>
+  <h1>Selecciona un área</h1>
+  <p>Elige el espacio de trabajo que necesitas.</p>
+
+  <div class="rejilla selector-areas">
+    <article class="tarjeta">
+      <span class="selector-icono">{{ icon('escudo') }}</span>
+      <h2>Administración</h2>
+      <p>Configurar la autoridad, autorizar certificados y revisar solicitudes.</p>
+      <a class="boton boton-principal" href="{{ url_for('administrador') }}">Entrar a administración</a>
+    </article>
+    <article class="tarjeta">
+      <span class="selector-icono">{{ icon('usuario') }}</span>
+      <h2>Clientes</h2>
+      <p>Solicitar un certificado, consultar su estado y firmar solicitudes.</p>
+      <a class="boton boton-secundario" href="{{ url_for('usuario') }}">Entrar a clientes</a>
+    </article>
+  </div>
+</section>
+
+{% endblock %}
