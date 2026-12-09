@@ -71,7 +71,7 @@
       {% for u in usuarios %}
         <li>
           {{ u.nombre }} · {{ u.correo }} <span class="pill">v{{ u.version }}</span>
-          <a class="enlace" href="{{ url_for('descargar_certificado', usuario_id=u.id) }}">Descargar certificado</a>
+          <a class="enlace" href="{{ url_for('consultar_estado_certificado', usuario_id=u.id, descargar=1) }}">Estado y descargar ZIP con las firmas</a>
         </li>
       {% endfor %}
     </ul>

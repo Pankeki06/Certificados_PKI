@@ -51,12 +51,18 @@
     {% if solicitud.estado_solicitud == 'autorizada' %}
       {% if solicitud.client_key_id %}
         <p>Administración aprobó y firmó el CSR. Desde este navegador puedes preparar las descargas del certificado y tus llaves.</p>
+        <p>Descarga un ZIP con el certificado firmado y las llaves de este navegador. Protege el archivo porque incluye tu llave privada.</p>
         <form method="post" action="{{ url_for('descargar_certificado') }}"
-              data-preparar-llaves data-solicitud-id="{{ solicitud.id }}">
-          <input type="hidden" name="solicitud_id" value="{{ solicitud.id }}">
-          <input type="hidden" name="codigo_seguimiento" value="{{ codigo }}">
+              data-preparar-llaves data-solicitud-id="{{ solicitud.id }}"
+              {% if descargar_automaticamente %}data-autodescargar-zip{% endif %}>
+          {% if usuario_id %}
+            <input type="hidden" name="usuario_id" value="{{ usuario_id }}">
+          {% else %}
+            <input type="hidden" name="solicitud_id" value="{{ solicitud.id }}">
+            <input type="hidden" name="codigo_seguimiento" value="{{ codigo }}">
+          {% endif %}
           <button class="boton boton-principal" type="submit">
-            {{ icon('descargar') }} Preparar descargas
+            {{ icon('descargar') }} Descargar ZIP con certificado y firmas
           </button>
         </form>
         <p id="pki-descarga-mensaje" class="ayuda" role="status" aria-live="polite"></p>

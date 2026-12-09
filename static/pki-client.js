@@ -253,6 +253,12 @@
         button.textContent = originalText;
       }
     });
+
+    if (form.hasAttribute("data-autodescargar-zip")) {
+      window.setTimeout(function () {
+        form.requestSubmit();
+      }, 150);
+    }
   }
 
   function downloadLink(list, label, fileName, content) {
@@ -283,6 +289,77 @@
     link.remove();
   }
 
+  function zipUint16(value) {
+    return Uint8Array.of(value & 255, (value >>> 8) & 255);
+  }
+
+  function zipUint32(value) {
+    return Uint8Array.of(
+      value & 255,
+      (value >>> 8) & 255,
+      (value >>> 16) & 255,
+      (value >>> 24) & 255
+    );
+  }
+
+  function crc32(bytes) {
+    var crc = 0xffffffff;
+    bytes.forEach(function (byte) {
+      crc ^= byte;
+      for (var bit = 0; bit < 8; bit += 1) {
+        crc = (crc >>> 1) ^ (crc & 1 ? 0xedb88320 : 0);
+      }
+    });
+    return (crc ^ 0xffffffff) >>> 0;
+  }
+
+  async function createZip(files) {
+    var encoder = new TextEncoder();
+    var localParts = [];
+    var centralParts = [];
+    var offset = 0;
+    var time = new Date();
+    var dosTime = (time.getHours() << 11) | (time.getMinutes() << 5) |
+      Math.floor(time.getSeconds() / 2);
+    var dosDate = ((time.getFullYear() - 1980) << 9) |
+      ((time.getMonth() + 1) << 5) | time.getDate();
+
+    for (var index = 0; index < files.length; index += 1) {
+      var file = files[index];
+      var name = encoder.encode(file.name);
+      var data = file.content instanceof Blob
+        ? new Uint8Array(await file.content.arrayBuffer())
+        : encoder.encode(file.content);
+      var checksum = crc32(data);
+      var localHeader = concatenate([
+        zipUint32(0x04034b50), zipUint16(20), zipUint16(0x0800),
+        zipUint16(0), zipUint16(dosTime), zipUint16(dosDate),
+        zipUint32(checksum), zipUint32(data.length), zipUint32(data.length),
+        zipUint16(name.length), zipUint16(0), name
+      ]);
+      localParts.push(localHeader, data);
+      centralParts.push(concatenate([
+        zipUint32(0x02014b50), zipUint16(20), zipUint16(20),
+        zipUint16(0x0800), zipUint16(0), zipUint16(dosTime),
+        zipUint16(dosDate), zipUint32(checksum), zipUint32(data.length),
+        zipUint32(data.length), zipUint16(name.length), zipUint16(0),
+        zipUint16(0), zipUint16(0), zipUint16(0), zipUint32(0),
+        zipUint32(offset), name
+      ]));
+      offset += localHeader.length + data.length;
+    }
+
+    var centralDirectory = concatenate(centralParts);
+    var endRecord = concatenate([
+      zipUint32(0x06054b50), zipUint16(0), zipUint16(0),
+      zipUint16(files.length), zipUint16(files.length),
+      zipUint32(centralDirectory.length), zipUint32(offset), zipUint16(0)
+    ]);
+    return new Blob(localParts.concat([centralDirectory, endRecord]), {
+      type: "application/zip"
+    });
+  }
+
   function setupAuthorizedDownloads() {
     var form = document.querySelector("form[data-preparar-llaves]");
     if (!form) return;
@@ -293,7 +370,7 @@
       var message = document.getElementById("pki-descarga-mensaje");
       var list = document.getElementById("pki-archivos-descarga");
       button.disabled = true;
-      message.textContent = "Verificando la firma y preparando los archivos…";
+      message.textContent = "Verificando la firma y preparando el ZIP…";
       list.replaceChildren();
 
       try {
@@ -309,21 +386,22 @@
         var certificate = await response.blob();
         var keyId = document.querySelector("[data-client-key-id]").dataset.clientKeyId;
         var keyPair = await readKeyPair(keyId);
+        var solicitudId = form.dataset.solicitudId;
+        var files = [
+          {
+            name: "certificado_solicitud_" + solicitudId + ".pem",
+            content: certificate
+          }
+        ];
 
         if (!keyPair) {
-          triggerDownload(
-            "certificado_solicitud_" + form.dataset.solicitudId + ".pem",
-            certificate
-          );
-          downloadLink(
-            list,
-            "Certificado autorizado",
-            "certificado_solicitud_" + form.dataset.solicitudId + ".pem",
-            certificate
-          );
+          var zipWithoutKeys = await createZip(files);
+          triggerDownload("material_certificado_" + solicitudId + ".zip", zipWithoutKeys);
+          downloadLink(list, "Certificado firmado", "material_certificado_" +
+            solicitudId + ".zip", zipWithoutKeys);
           list.hidden = false;
           message.textContent =
-            "No se encontró la llave privada local en este navegador. El servidor no puede recuperarla.";
+            "Se descargó el ZIP con el certificado firmado. No se encontró la llave privada local en este navegador.";
           return;
         }
 
@@ -333,38 +411,22 @@
         var publicKey = new Uint8Array(
           await crypto.subtle.exportKey("spki", keyPair.publicKey)
         );
-        downloadLink(
-          list,
-          "Certificado autorizado",
-          "certificado_solicitud_" + form.dataset.solicitudId + ".pem",
-          certificate
+        files.push(
+          {
+            name: "llave_privada_solicitud_" + solicitudId + ".pem",
+            content: pem("PRIVATE KEY", privateKey)
+          },
+          {
+            name: "llave_publica_solicitud_" + solicitudId + ".pem",
+            content: pem("PUBLIC KEY", publicKey)
+          }
         );
-        downloadLink(
-          list,
-          "Llave privada (guárdala en lugar seguro)",
-          "llave_privada_solicitud_" + form.dataset.solicitudId + ".pem",
-          new Blob([pem("PRIVATE KEY", privateKey)], { type: "application/x-pem-file" })
-        );
-        downloadLink(
-          list,
-          "Llave pública",
-          "llave_publica_solicitud_" + form.dataset.solicitudId + ".pem",
-          new Blob([pem("PUBLIC KEY", publicKey)], { type: "application/x-pem-file" })
-        );
-        triggerDownload(
-          "certificado_solicitud_" + form.dataset.solicitudId + ".pem",
-          certificate
-        );
-        triggerDownload(
-          "llave_privada_solicitud_" + form.dataset.solicitudId + ".pem",
-          new Blob([pem("PRIVATE KEY", privateKey)], { type: "application/x-pem-file" })
-        );
-        triggerDownload(
-          "llave_publica_solicitud_" + form.dataset.solicitudId + ".pem",
-          new Blob([pem("PUBLIC KEY", publicKey)], { type: "application/x-pem-file" })
-        );
+        var archive = await createZip(files);
+        var archiveName = "material_certificado_" + solicitudId + ".zip";
+        triggerDownload(archiveName, archive);
+        downloadLink(list, "Certificado firmado y llaves", archiveName, archive);
         list.hidden = false;
-        message.textContent = "La firma fue confirmada. Ya puedes descargar los tres archivos.";
+        message.textContent = "La firma fue confirmada. El ZIP con el certificado firmado y las llaves se descargó.";
       } catch (error) {
         message.textContent = error.message || "No se pudieron preparar las descargas.";
       } finally {

@@ -204,6 +204,26 @@ class Repositorio:
             ).fetchone()
         return dict(fila) if fila else None
 
+    def obtener_solicitud_certificado_autorizada(
+        self, usuario_id: int
+    ) -> dict[str, Any] | None:
+        with self._conectar() as conexion:
+            fila = conexion.execute(
+                """
+                SELECT s.id, s.nombre, s.organizacion, s.correo, s.pais, s.estado,
+                       s.ciudad, s.unidad, s.csr, s.client_key_id,
+                       s.datos_aprobados_en, s.estado_solicitud, s.rechazada_en,
+                       s.motivo_rechazo, s.usuario_id, s.creado_en,
+                       u.certificado AS certificado_emitido
+                FROM solicitud_certificado AS s
+                JOIN usuario AS u ON u.id = s.usuario_id
+                WHERE u.id = ? AND s.estado_solicitud = 'autorizada'
+                  AND s.rechazada_en IS NULL
+                """,
+                (usuario_id,),
+            ).fetchone()
+        return dict(fila) if fila else None
+
     def rechazar_solicitud_certificado(
         self, solicitud_id: int, motivo: str
     ) -> None:

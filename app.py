@@ -13,6 +13,7 @@ from typing import Any
 
 from flask import (
     Flask,
+    abort,
     flash,
     redirect,
     render_template,
@@ -219,6 +220,25 @@ def crear_app(config: dict[str, Any] | None = None) -> Flask:
     @app.route("/usuario/seguimiento", methods=["GET", "POST"])
     def consultar_estado_certificado():
         if request.method == "GET":
+            usuario_id_param = request.args.get("usuario_id")
+            if usuario_id_param is not None:
+                try:
+                    usuario_id = int(usuario_id_param)
+                except ValueError:
+                    abort(404)
+                solicitud_estado = repositorio.obtener_solicitud_certificado_autorizada(
+                    usuario_id
+                )
+                if solicitud_estado is None:
+                    abort(404)
+                return respuesta_sin_cache(
+                    "estado_certificado.html",
+                    solicitud=solicitud_estado,
+                    folio=solicitud_estado["id"],
+                    codigo="",
+                    usuario_id=usuario_id,
+                    descargar_automaticamente=request.args.get("descargar") == "1",
+                )
             return render_template("estado_certificado.html")
         try:
             solicitud_id = int(request.form.get("solicitud_id", ""))
@@ -247,30 +267,64 @@ def crear_app(config: dict[str, Any] | None = None) -> Flask:
             codigo=codigo,
         )
 
-    @app.route("/usuario/certificado", methods=["POST"])
+    @app.route("/usuario/certificado", methods=["GET", "POST"])
     def descargar_certificado():
-        try:
-            solicitud_id = int(request.form.get("solicitud_id", ""))
-            codigo = request.form.get("codigo_seguimiento", "").strip()
-            solicitud_estado = servicio.consultar_solicitud_certificado(
-                solicitud_id, codigo
+        if request.method == "GET":
+            try:
+                usuario_id = int(request.args.get("usuario_id", ""))
+            except ValueError:
+                abort(404)
+            return redirect(
+                url_for(
+                    "consultar_estado_certificado",
+                    usuario_id=usuario_id,
+                    descargar=1,
+                )
             )
-        except ErrorCriptografia as error:
-            flash(str(error), "error")
-            return redirect(url_for("consultar_estado_certificado"))
-        except ValueError:
-            flash("El folio del certificado no es válido.", "error")
-            return redirect(url_for("consultar_estado_certificado"))
+
+        usuario_id_param = request.form.get("usuario_id")
+        if usuario_id_param:
+            try:
+                usuario_id = int(usuario_id_param)
+            except ValueError:
+                flash("El usuario indicado no es válido.", "error")
+                return redirect(url_for("consultar_estado_certificado"))
+            solicitud_estado = repositorio.obtener_solicitud_certificado_autorizada(
+                usuario_id
+            )
+            if solicitud_estado is None:
+                flash("No se encontró un certificado autorizado para descargar.", "error")
+                return redirect(url_for("consultar_estado_certificado"))
+            solicitud_id = solicitud_estado["id"]
+        else:
+            try:
+                solicitud_id = int(request.form.get("solicitud_id", ""))
+                codigo = request.form.get("codigo_seguimiento", "").strip()
+                solicitud_estado = servicio.consultar_solicitud_certificado(
+                    solicitud_id, codigo
+                )
+            except ErrorCriptografia as error:
+                flash(str(error), "error")
+                return redirect(url_for("consultar_estado_certificado"))
+            except ValueError:
+                flash("El folio del certificado no es válido.", "error")
+                return redirect(url_for("consultar_estado_certificado"))
+            certificado = solicitud_estado.get("certificado_emitido")
+            if (
+                solicitud_estado["estado_solicitud"] != "autorizada"
+                or not certificado
+            ):
+                flash("El certificado todavía no está autorizado.", "error")
+                return redirect(url_for("consultar_estado_certificado"))
         certificado = solicitud_estado.get("certificado_emitido")
         if solicitud_estado["estado_solicitud"] != "autorizada" or not certificado:
             flash("El certificado todavía no está autorizado.", "error")
             return redirect(url_for("consultar_estado_certificado"))
-        nombre = f"certificado_solicitud_{solicitud_id}.pem"
         respuesta = send_file(
             io.BytesIO(certificado.encode("utf-8")),
             mimetype="application/x-pem-file",
             as_attachment=True,
-            download_name=nombre,
+            download_name=f"certificado_solicitud_{solicitud_id}.pem",
             max_age=0,
         )
         respuesta.headers["Cache-Control"] = "no-store, no-cache, max-age=0"

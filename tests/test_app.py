@@ -107,7 +107,7 @@ def crear_certificado_autorizado(cliente, app):
         data={"solicitud_id": folio, "codigo_seguimiento": codigo},
     ).get_data(as_text=True)
     assert "Autorizada" in autorizado
-    assert "Preparar descargas" in autorizado
+    assert "Descargar ZIP con certificado y firmas" in autorizado
     assert "BEGIN PRIVATE KEY" not in autorizado
     respuesta_certificado = cliente.post(
         "/usuario/certificado",
@@ -231,6 +231,43 @@ def test_usuario_advierte_regeneracion_de_certificado(cliente, app):
     assert "Advertencia al regenerar tu certificado" in pagina
     assert "Las firmas realizadas con tu par anterior" in pagina
     assert 'data-confirm=' in pagina
+
+
+def test_estado_y_descarga_desde_lista_de_usuarios(cliente, app):
+    _llave_usuario, certificado = crear_certificado_autorizado(cliente, app)
+    pagina = cliente.get("/usuario").get_data(as_text=True)
+    enlace = re.search(
+        r'href="/usuario/seguimiento\?usuario_id=(\d+)&amp;descargar=1"', pagina
+    )
+    assert enlace
+    usuario_id = enlace.group(1)
+
+    estado = cliente.get(
+        f"/usuario/seguimiento?usuario_id={usuario_id}&descargar=1"
+    )
+    assert estado.status_code == 200
+    texto_estado = estado.get_data(as_text=True)
+    assert "Estado del certificado" in texto_estado
+    assert "Descargar ZIP con certificado y firmas" in texto_estado
+    assert 'name="usuario_id"' in texto_estado
+    assert "data-autodescargar-zip" in texto_estado
+
+    enlace_antiguo = cliente.get(
+        f"/usuario/certificado?usuario_id={usuario_id}"
+    )
+    assert enlace_antiguo.status_code == 302
+    assert enlace_antiguo.headers["Location"].endswith(
+        f"/usuario/seguimiento?usuario_id={usuario_id}&descargar=1"
+    )
+
+    respuesta = cliente.post(
+        "/usuario/certificado", data={"usuario_id": usuario_id}
+    )
+    assert respuesta.status_code == 200
+    assert respuesta.mimetype == "application/x-pem-file"
+    assert "attachment;" in respuesta.headers["Content-Disposition"]
+    assert respuesta.data == certificado
+    assert cliente.get("/usuario/seguimiento?usuario_id=999999").status_code == 404
 
 
 def test_usuario_sin_autoridad_falla_con_mensaje(cliente):
